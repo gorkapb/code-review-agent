@@ -225,3 +225,6 @@ __marimo__/
 
 # Eval run reports
 eval_results/
+
+# Kubernetes secrets env file
+k8s/secret.env
