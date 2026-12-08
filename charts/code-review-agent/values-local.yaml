@@ -1,0 +1,24 @@
+# Local kind cluster. The image is built and loaded with `kind load`, never pulled.
+image:
+  repository: code-review-agent
+  tag: dev
+  pullPolicy: Never
+
+env:
+  LOG_LEVEL: DEBUG
+
+api:
+  replicaCount: 2
+  resources:
+    requests: {cpu: 50m, memory: 256Mi}
+    limits: {cpu: 500m, memory: 512Mi}
+
+worker:
+  resources:
+    requests: {cpu: 50m, memory: 256Mi}
+    limits: {cpu: "1", memory: 1Gi}
+
+postgres:
+  # kind ships a local-path provisioner, so data can survive pod restarts.
+  storage:
+    requestedSize: 1Gi

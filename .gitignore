@@ -227,4 +227,7 @@ __marimo__/
 eval_results/
 
 # Kubernetes secrets env file
-k8s/secret.env
+charts/code-review-agent/secret.env
+
+# Helm dependency archives (restored by `helm dependency build` from Chart.lock)
+charts/*/charts/*.tgz

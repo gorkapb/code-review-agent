@@ -1,0 +1,51 @@
+{{- $ctx := dict "root" . "component" "worker" }}
+# ARQ worker. No HTTP server, so no Service and no HTTP probe.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "code-review-agent.fullname" . }}-worker
+  labels:
+    {{- include "code-review-agent.componentLabels" $ctx | nindent 4 }}
+spec:
+  replicas: {{ .Values.worker.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "code-review-agent.componentSelectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      {{- with .Values.worker.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "code-review-agent.componentLabels" $ctx | nindent 8 }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers:
+        {{- include "code-review-agent.waitForMigrations" . | nindent 8 }}
+      containers:
+        - name: worker
+          image: {{ include "code-review-agent.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["uv", "run", "arq", "src.worker.worker.WorkerSettings"]
+          envFrom:
+            {{- include "code-review-agent.envFrom" . | nindent 12 }}
+          env:
+            {{- include "code-review-agent.env" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.worker.resources | nindent 12 }}
+      {{- with .Values.worker.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.worker.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.worker.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

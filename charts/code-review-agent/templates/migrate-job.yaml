@@ -1,0 +1,72 @@
+{{- $ctx := dict "root" . "component" "migrate" }}
+# Schema migration as a Helm hook.
+# - post-install, not pre-install: on the first install the database is part
+#   of this release, so it does not exist until the release's resources do.
+# - pre-upgrade: the schema moves before new api/worker pods roll out, while
+#   the old ones keep serving.
+# Do not use `helm install --wait`: Helm would wait for the api, which waits
+# for this hook, which only runs after the wait. Upgrades may use --wait.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "code-review-agent.fullname" . }}-migrate
+  labels:
+    {{- include "code-review-agent.componentLabels" $ctx | nindent 4 }}
+  annotations:
+    "helm.sh/hook": post-install,pre-upgrade
+    "helm.sh/hook-weight": "0"
+    # Replace the previous run's Job; delete on success, keep failures for logs.
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: {{ .Values.migrations.backoffLimit }}
+  template:
+    metadata:
+      labels:
+        {{- include "code-review-agent.componentLabels" $ctx | nindent 8 }}
+    spec:
+      restartPolicy: OnFailure
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers:
+        # Wait until the database accepts connections (a fresh postgres pod may
+        # still be pulling its image) instead of burning backoffLimit retries.
+        - name: wait-for-postgres
+          image: {{ include "code-review-agent.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - uv
+            - run
+            - python
+            - -c
+            - |
+              import asyncio, time, asyncpg
+              from src.config import settings
+              async def ping():
+                  conn = await asyncpg.connect(settings.database_url, timeout=3)
+                  await conn.close()
+              while True:
+                  try:
+                      asyncio.run(ping())
+                      break
+                  except Exception as exc:
+                      print("waiting for postgres:", exc, flush=True)
+                      time.sleep(2)
+          envFrom:
+            {{- include "code-review-agent.envFrom" . | nindent 12 }}
+          env:
+            {{- include "code-review-agent.env" . | nindent 12 }}
+      containers:
+        - name: migrate
+          image: {{ include "code-review-agent.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["uv", "run", "alembic", "upgrade", "head"]
+          envFrom:
+            {{- include "code-review-agent.envFrom" . | nindent 12 }}
+          env:
+            {{- include "code-review-agent.env" . | nindent 12 }}
+          {{- with .Values.migrations.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}

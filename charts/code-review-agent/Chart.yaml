@@ -1,0 +1,18 @@
+apiVersion: v2
+name: code-review-agent
+description: API, worker and migrations for the code review agent, with Postgres and Redis.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+
+# Bitnami's free charts and images stopped receiving updates in 2025, so these
+# come from groundhog2k: maintained, and built on the official upstream images.
+dependencies:
+  - name: postgres
+    version: 1.6.10
+    repository: https://groundhog2k.github.io/helm-charts
+    condition: postgres.enabled
+  - name: redis
+    version: 2.5.2
+    repository: https://groundhog2k.github.io/helm-charts
+    condition: redis.enabled

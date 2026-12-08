@@ -75,3 +75,25 @@ jobs:
 
       - name: Run tests
         run: uv run pytest
+
+  helm:
+    name: Helm Chart
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Helm
+        uses: azure/setup-helm@v4
+
+      - name: Fetch chart dependencies
+        run: |
+          helm repo add groundhog2k https://groundhog2k.github.io/helm-charts
+          helm dependency build charts/code-review-agent
+
+      - name: Lint
+        run: |
+          helm lint charts/code-review-agent
+          helm lint charts/code-review-agent -f charts/code-review-agent/values-local.yaml --set ingress.enabled=true
+
+      - name: Render
+        run: helm template cra charts/code-review-agent -f charts/code-review-agent/values-local.yaml > /dev/null
