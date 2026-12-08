@@ -1,0 +1,107 @@
+# Image used by the api, the worker and the migration Job.
+image:
+  repository: code-review-agent
+  tag: dev
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+# Name of an existing Secret (the chart does not create it). Keys:
+#   ANTHROPIC_API_KEY, API_KEY_PEPPER, GITHUB_TOKEN (may be empty)
+#   POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB (used to build DATABASE_URL
+#     and read by the bundled postgres; the password must be URL-safe)
+#   DATABASE_URL / REDIS_URL only when postgres.enabled / redis.enabled is false
+# If you rename it, also change postgres.settings.existingSecret and
+# postgres.env below: Helm does not template a dependency's values.
+existingSecret: app-secrets
+
+# Plain (non-secret) environment values, set on every app container.
+# Changing one rolls the api and worker pods.
+env:
+  # Not "development": the app then refuses to start without API_KEY_PEPPER.
+  ENV: production
+  LOG_LEVEL: INFO
+  # The image syncs only runtime deps; without this, every `uv run` at
+  # container start would download the dev dependency group.
+  UV_NO_SYNC: "1"
+
+api:
+  replicaCount: 2
+  # maxUnavailable 0 + preStop sleep: an upgrade never drops below
+  # replicaCount ready pods, and a stopping pod leaves the Service first.
+  strategy:
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  preStopSleepSeconds: 5
+  terminationGracePeriodSeconds: 30
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {cpu: 500m, memory: 512Mi}
+  service:
+    type: ClusterIP
+    port: 8000
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+worker:
+  replicaCount: 1
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {cpu: "1", memory: 1Gi}
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# Runs `alembic upgrade head` as a Helm hook: after install (the database must
+# exist first) and before every upgrade (old pods keep serving meanwhile).
+migrations:
+  backoffLimit: 4
+  resources: {}
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: code-review-agent.local
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+  #  - secretName: code-review-agent-tls
+  #    hosts: [code-review-agent.local]
+
+# Bundled Postgres (groundhog2k/postgres). Set enabled: false and put
+# DATABASE_URL in the existing Secret to use an external database.
+postgres:
+  enabled: true
+  image:
+    # Debian image: the chart runs as uid 999, which alpine's postgres user is not.
+    tag: "17"
+  settings:
+    existingSecret: app-secrets
+    superuser:
+      secretKey: POSTGRES_USER
+    superuserPassword:
+      secretKey: POSTGRES_PASSWORD
+  env:
+    - name: POSTGRES_DB
+      valueFrom:
+        secretKeyRef: {name: app-secrets, key: POSTGRES_DB}
+  # No requestedSize: data lives in an emptyDir and is lost with the pod.
+  # Set e.g. requestedSize: 1Gi for a PersistentVolumeClaim.
+  storage: {}
+
+# Bundled Redis (groundhog2k/redis). Set enabled: false and put REDIS_URL in
+# the existing Secret to use an external Redis.
+redis:
+  enabled: true
+  image:
+    tag: "7"
+  storage: {}

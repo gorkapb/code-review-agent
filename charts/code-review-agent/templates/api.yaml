@@ -1,0 +1,90 @@
+{{- $ctx := dict "root" . "component" "api" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "code-review-agent.fullname" . }}-api
+  labels:
+    {{- include "code-review-agent.componentLabels" $ctx | nindent 4 }}
+spec:
+  replicas: {{ .Values.api.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "code-review-agent.componentSelectorLabels" $ctx | nindent 6 }}
+  strategy:
+    {{- toYaml .Values.api.strategy | nindent 4 }}
+  template:
+    metadata:
+      {{- with .Values.api.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "code-review-agent.componentLabels" $ctx | nindent 8 }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers:
+        {{- include "code-review-agent.waitForMigrations" . | nindent 8 }}
+      terminationGracePeriodSeconds: {{ .Values.api.terminationGracePeriodSeconds }}
+      containers:
+        - name: api
+          image: {{ include "code-review-agent.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          # Run uvicorn directly (not via `sh -c`) so SIGTERM reaches it and
+          # in-flight requests finish before the pod exits.
+          command: ["uv", "run", "uvicorn", "src.api.app:app", "--host", "0.0.0.0", "--port", "8000"]
+          ports:
+            - name: http
+              containerPort: 8000
+          envFrom:
+            {{- include "code-review-agent.envFrom" . | nindent 12 }}
+          env:
+            {{- include "code-review-agent.env" . | nindent 12 }}
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 5
+            failureThreshold: 2
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 3
+          {{- if .Values.api.preStopSleepSeconds }}
+          lifecycle:
+            # Keep serving briefly after termination starts, so the Service
+            # drops this pod from its endpoints before uvicorn stops accepting.
+            preStop:
+              exec:
+                command: ["sleep", "{{ .Values.api.preStopSleepSeconds }}"]
+          {{- end }}
+          resources:
+            {{- toYaml .Values.api.resources | nindent 12 }}
+      {{- with .Values.api.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.api.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.api.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "code-review-agent.fullname" . }}-api
+  labels:
+    {{- include "code-review-agent.componentLabels" $ctx | nindent 4 }}
+spec:
+  type: {{ .Values.api.service.type }}
+  selector:
+    {{- include "code-review-agent.componentSelectorLabels" $ctx | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.api.service.port }}
+      targetPort: http

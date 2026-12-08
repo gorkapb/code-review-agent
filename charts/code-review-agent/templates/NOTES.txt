@@ -1,0 +1,17 @@
+Release {{ .Release.Name }} installed in namespace {{ .Release.Namespace }}.
+
+The migration Job runs as a post-install / pre-upgrade hook; the api and
+worker pods wait in their init container until the schema is at head.
+
+Create a tenant and API key:
+  kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "code-review-agent.fullname" . }}-api -c api -- uv run python scripts/create_tenant.py "My Company"
+
+{{- if .Values.ingress.enabled }}
+
+API: {{ range .Values.ingress.hosts }}http{{ if $.Values.ingress.tls }}s{{ end }}://{{ .host }}{{ end }}
+{{- else }}
+
+Reach the API:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "code-review-agent.fullname" . }}-api 8000:{{ .Values.api.service.port }}
+  curl localhost:8000/health
+{{- end }}
